@@ -587,6 +587,44 @@ textarea:focus {
   margin-bottom: 0;
 }
 
+/* Theory / Practical sections on a week page */
+.topic-section {
+  margin-bottom: 24px;
+}
+
+.topic-section + .topic-section {
+  padding-top: 20px;
+  border-top: 1px solid var(--border);
+}
+
+.section-tag {
+  display: inline-block;
+  padding: 2px 10px;
+  margin-right: 4px;
+  border-radius: 999px;
+  font-size: 0.75em;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  vertical-align: middle;
+}
+
+.section-tag-theory {
+  background: var(--green-100);
+  color: var(--green-800);
+}
+
+.section-tag-practical {
+  background: var(--info-bg);
+  color: var(--info);
+}
+
+.section-count {
+  font-size: 0.7em;
+  font-weight: 400;
+  margin-left: 4px;
+}
+
 .stats-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
@@ -1007,6 +1045,12 @@ mark {
   padding: 7px 10px;
   text-align: left;
   vertical-align: top;
+  min-width: 2.4em;   /* narrow enough for wide frame tables (20 columns) */
+}
+
+/* In the editor, keep empty cells wide enough to click into */
+.editor-area.lesson-content th,
+.editor-area.lesson-content td {
   min-width: 70px;
 }
 

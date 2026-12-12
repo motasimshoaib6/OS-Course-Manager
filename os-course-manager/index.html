@@ -118,6 +118,13 @@
         <input id="topicTitle" name="title" type="text" maxlength="150" required placeholder="e.g. Round Robin Scheduling">
         <p class="field-error" data-error-for="title"></p>
       </div>
+      <div class="field">
+        <label for="topicSection">Section</label>
+        <select id="topicSection" name="section">
+          <option value="theory">Theory (lecture notes)</option>
+          <option value="practical">Practical (lab / code)</option>
+        </select>
+      </div>
       <div class="field field-check" id="topicOpenEditorField">
         <input id="topicOpenEditor" name="openEditor" type="checkbox" checked>
         <label for="topicOpenEditor">Open the content editor after creating</label>
@@ -275,6 +282,8 @@
     </form>
   </dialog>
 
+  <!-- Ready-made content (Weeks 9-16 theory, practicals, quizzes). Optional: the app works without it. -->
+  <script src="course-pack.js"></script>
   <script src="script.js"></script>
 </body>
 </html>

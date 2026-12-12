@@ -15,7 +15,8 @@
     9. Button actions (one place for every data-action button)
    10. Lesson content editor
    11. Backup: export, import, sample data, empty course
-   12. Event wiring and start-up
+   12. Course content pack (Weeks 9-16 theory, practicals, quizzes)
+   13. Event wiring and start-up
    ========================================================= */
 
 'use strict';
@@ -27,6 +28,9 @@
 const STORAGE_KEY = 'osCourseManager.data';   // localStorage key for all data
 const SCHEMA_VERSION = 1;                      // increase if the data format changes
 const TOPIC_STATUSES = ['pending', 'completed'];
+// Every topic belongs to one section of its week. Older data without a section is "theory".
+const TOPIC_SECTIONS = { theory: 'Theory', practical: 'Practical' };
+const SECTION_ORDER = ['theory', 'practical'];
 const ASSIGNMENT_STATUSES = {
   'not-started': 'Not started',
   'in-progress': 'In progress',
@@ -269,7 +273,8 @@ const Sanitizer = (() => {
      schemaVersion: 1,
      course: { title, semester },
      weeks: [ { id, number, title, date, description,
-                topics: [ { id, title, status, content, updatedAt } ] } ],
+                topics: [ { id, title, status, section, content, updatedAt } ] } ],
+                (section is "theory" or "practical")
      assignments: [ { id, title, description, dueDate, status, weekId } ],
      meta: { createdAt, updatedAt, lastExportAt }
    }
@@ -299,7 +304,7 @@ function createSampleData() {
     used.add(value);
     return value;
   };
-  const topic = (title, status, content) => ({ id: id('topic'), title, status, content: Sanitizer.sanitize(content), updatedAt: now });
+  const topic = (title, status, content) => ({ id: id('topic'), title, status, section: 'theory', content: Sanitizer.sanitize(content), updatedAt: now });
   const week = (number, title, description, topics) => ({
     id: id('week'), number, title, date: addDays(start, (number - 1) * 7), description, topics
   });
@@ -513,6 +518,7 @@ function validateCourseData(input) {
         id: checkId(topic.id, tLabel),
         title: text(topic.title, tLabel + ' title', { required: true, max: LIMITS.title }),
         status,
+        section: topic.section === 'practical' ? 'practical' : 'theory',
         content: Sanitizer.sanitize(typeof topic.content === 'string' ? topic.content : ''),
         updatedAt: typeof topic.updatedAt === 'string' ? topic.updatedAt : ''
       };
@@ -588,6 +594,17 @@ function weekProgress(week) {
   const total = week.topics.length;
   const done = week.topics.filter(t => t.status === 'completed').length;
   return { total, done, percent: total ? Math.round((done / total) * 100) : 0 };
+}
+
+function sectionOf(topic) {
+  return topic.section === 'practical' ? 'practical' : 'theory';
+}
+
+/** Topics of one section in their saved order, with their index in week.topics. */
+function sectionTopics(week, section) {
+  const list = [];
+  week.topics.forEach((topic, index) => { if (sectionOf(topic) === section) list.push({ topic, index }); });
+  return list;
 }
 
 function isAssignmentOpen(a) {
@@ -1059,27 +1076,7 @@ function viewWeek(weekId) {
   const p = weekProgress(week);
   const related = state.data.assignments.filter(a => a.weekId === week.id);
 
-  const topicsHtml = week.topics.length
-    ? '<ol class="item-list">' + week.topics.map((topic, i) => {
-      const done = topic.status === 'completed';
-      const ids = 'data-week-id="' + esc(week.id) + '" data-topic-id="' + esc(topic.id) + '"';
-      return '<li class="item' + (done ? ' is-completed' : '') + '">' +
-        '<button type="button" class="check-btn" data-action="toggle-topic" ' + ids + ' aria-pressed="' + done + '" ' +
-          'aria-label="' + esc((done ? 'Mark as pending: ' : 'Mark as completed: ') + topic.title) + '" title="' + (done ? 'Mark as pending' : 'Mark as completed') + '">' + (done ? '✓' : '') + '</button>' +
-        '<span class="topic-number" aria-hidden="true">' + (i + 1) + '.</span>' +
-        '<div class="item-main"><a class="item-title" href="' + routes.topic(week.id, topic.id) + '">' + esc(topic.title) + '</a>' +
-        '<div class="item-meta"><span class="pill pill-' + topic.status + '">' + (done ? 'Completed' : 'Pending') + '</span>' +
-        (Sanitizer.isEmpty(topic.content) ? '<span>No content yet</span>' : '') + '</div></div>' +
-        '<div class="item-actions">' +
-          '<a class="btn btn-small" href="' + routes.topic(week.id, topic.id) + '">Open</a>' +
-          '<a class="btn btn-small" href="' + routes.edit(week.id, topic.id) + '">Edit content</a>' +
-          '<button type="button" class="btn btn-small" data-action="rename-topic" ' + ids + '>Rename</button>' +
-          '<button type="button" class="btn btn-small btn-icon" data-action="move-topic" data-direction="-1" ' + ids + (i === 0 ? ' disabled' : '') + ' aria-label="' + esc('Move up: ' + topic.title) + '" title="Move up">↑</button>' +
-          '<button type="button" class="btn btn-small btn-icon" data-action="move-topic" data-direction="1" ' + ids + (i === week.topics.length - 1 ? ' disabled' : '') + ' aria-label="' + esc('Move down: ' + topic.title) + '" title="Move down">↓</button>' +
-          '<button type="button" class="btn btn-small btn-danger-outline" data-action="delete-topic" ' + ids + '>Delete</button>' +
-        '</div></li>';
-    }).join('') + '</ol>'
-    : '<div class="empty-state"><p>This week has no topics yet.</p><button type="button" class="btn btn-primary" data-action="add-topic" data-week-id="' + esc(week.id) + '">+ Add Topic</button></div>';
+  const topicsHtml = SECTION_ORDER.map(section => topicSectionHtml(week, section)).join('');
 
   const relatedHtml = related.length
     ? '<section class="card" aria-labelledby="weekAsgHeading"><h2 id="weekAsgHeading">Assignments for this week</h2><ul class="item-list">' +
@@ -1101,17 +1098,51 @@ function viewWeek(weekId) {
     '<section class="card" aria-labelledby="weekProgressHeading"><h2 id="weekProgressHeading" class="visually-hidden">Week progress</h2>' +
       progressBar(p.percent, 'Week progress') +
       '<div class="progress-label"><span>' + p.done + ' of ' + plural(p.total, 'topic') + ' completed</span><span>' + p.percent + '%</span></div></section>' +
-    '<section aria-labelledby="topicsHeading" style="margin-bottom:20px">' +
-      '<div class="section-head"><h2 id="topicsHeading">Topics</h2>' +
-      '<button type="button" class="btn btn-primary" data-action="add-topic" data-week-id="' + esc(week.id) + '">+ Add Topic</button></div>' +
-      topicsHtml +
-    '</section>' + relatedHtml;
+    topicsHtml + relatedHtml;
+}
+
+/** One section (Theory or Practical) of a week page, with its own list and Add button. */
+function topicSectionHtml(week, section) {
+  const items = sectionTopics(week, section);
+  const label = TOPIC_SECTIONS[section];
+  const headingId = 'topics-' + section;
+  const addButton = '<button type="button" class="btn btn-primary" data-action="add-topic" data-section="' + section + '" data-week-id="' + esc(week.id) + '">+ Add ' + label + ' Topic</button>';
+  const done = items.filter(item => item.topic.status === 'completed').length;
+
+  const list = items.length
+    ? '<ol class="item-list">' + items.map(({ topic }, i) => {
+      const isDone = topic.status === 'completed';
+      const ids = 'data-week-id="' + esc(week.id) + '" data-topic-id="' + esc(topic.id) + '"';
+      return '<li class="item' + (isDone ? ' is-completed' : '') + '">' +
+        '<button type="button" class="check-btn" data-action="toggle-topic" ' + ids + ' aria-pressed="' + isDone + '" ' +
+          'aria-label="' + esc((isDone ? 'Mark as pending: ' : 'Mark as completed: ') + topic.title) + '" title="' + (isDone ? 'Mark as pending' : 'Mark as completed') + '">' + (isDone ? '✓' : '') + '</button>' +
+        '<span class="topic-number" aria-hidden="true">' + (i + 1) + '.</span>' +
+        '<div class="item-main"><a class="item-title" href="' + routes.topic(week.id, topic.id) + '">' + esc(topic.title) + '</a>' +
+        '<div class="item-meta"><span class="pill pill-' + topic.status + '">' + (isDone ? 'Completed' : 'Pending') + '</span>' +
+        (Sanitizer.isEmpty(topic.content) ? '<span>No content yet</span>' : '') + '</div></div>' +
+        '<div class="item-actions">' +
+          '<a class="btn btn-small" href="' + routes.topic(week.id, topic.id) + '">Open</a>' +
+          '<a class="btn btn-small" href="' + routes.edit(week.id, topic.id) + '">Edit content</a>' +
+          '<button type="button" class="btn btn-small" data-action="rename-topic" ' + ids + '>Rename</button>' +
+          '<button type="button" class="btn btn-small btn-icon" data-action="move-topic" data-direction="-1" ' + ids + (i === 0 ? ' disabled' : '') + ' aria-label="' + esc('Move up: ' + topic.title) + '" title="Move up">↑</button>' +
+          '<button type="button" class="btn btn-small btn-icon" data-action="move-topic" data-direction="1" ' + ids + (i === items.length - 1 ? ' disabled' : '') + ' aria-label="' + esc('Move down: ' + topic.title) + '" title="Move down">↓</button>' +
+          '<button type="button" class="btn btn-small btn-danger-outline" data-action="delete-topic" ' + ids + '>Delete</button>' +
+        '</div></li>';
+    }).join('') + '</ol>'
+    : '<div class="empty-state"><p>No ' + label.toLowerCase() + ' topics in this week yet.</p></div>';
+
+  return '<section class="topic-section topic-section-' + section + '" aria-labelledby="' + headingId + '">' +
+    '<div class="section-head"><h2 id="' + headingId + '"><span class="section-tag section-tag-' + section + '">' + label + '</span> ' +
+      (section === 'theory' ? 'Lectures' : 'Lab (C++ code)') +
+      ' <span class="muted section-count">' + done + ' / ' + items.length + ' done</span></h2>' + addButton + '</div>' +
+    list + '</section>';
 }
 
 /** All topics of all weeks in order - used for Previous / Next links. */
 function allTopicsInOrder() {
   const list = [];
-  state.data.weeks.forEach(week => week.topics.forEach(topic => list.push({ week, topic })));
+  state.data.weeks.forEach(week => SECTION_ORDER.forEach(section =>
+    sectionTopics(week, section).forEach(({ topic }) => list.push({ week, topic }))));
   return list;
 }
 
@@ -1134,7 +1165,7 @@ function viewTopic(weekId, topicId) {
     { label: topic.title }
   ]) +
     '<div class="page-header"><div>' +
-      '<p class="eyebrow">' + esc(weekLabel(week)) + '</p>' +
+      '<p class="eyebrow">' + esc(weekLabel(week)) + ' · ' + TOPIC_SECTIONS[sectionOf(topic)] + '</p>' +
       '<h1>' + esc(topic.title) + '</h1>' +
       '<p class="item-meta"><span class="pill pill-' + topic.status + '">' + (done ? 'Completed' : 'Pending') + '</span>' +
       (topic.updatedAt ? '<span>Last edited ' + esc(formatDateTime(topic.updatedAt)) + '</span>' : '') + '</p>' +
@@ -1267,7 +1298,7 @@ function viewSearch(query) {
       (w.description ? '<p class="search-snippet">' + highlight(snippet(w.description, words), words) + '</p>' : '') + '</div></li>')) +
     group('Topics', topicResults.map(r => '<li class="item"><div class="item-main">' +
       '<a class="item-title" href="' + routes.topic(r.week.id, r.topic.id) + '">' + highlight(r.topic.title, words) + '</a>' +
-      '<div class="item-meta"><span>' + esc(weekLabel(r.week)) + '</span><span class="pill pill-' + r.topic.status + '">' + (r.topic.status === 'completed' ? 'Completed' : 'Pending') + '</span></div>' +
+      '<div class="item-meta"><span>' + esc(weekLabel(r.week)) + ' · ' + TOPIC_SECTIONS[sectionOf(r.topic)] + '</span><span class="pill pill-' + r.topic.status + '">' + (r.topic.status === 'completed' ? 'Completed' : 'Pending') + '</span></div>' +
       (r.body ? '<p class="search-snippet">' + highlight(snippet(r.body, words), words) + '</p>' : '') + '</div></li>')) +
     group('Assignments', asgResults.map(a => '<li class="item"><div class="item-main">' +
       '<a class="item-title" href="' + routes.assignments() + '">' + highlight(a.title, words) + '</a>' +
@@ -1316,6 +1347,14 @@ function viewData() {
         '</div>' +
         '<p class="hint">Importing checks the file first. Your current data is replaced only after you confirm.</p>' +
         '<div id="importErrors"></div>' +
+      '</section>' +
+
+      '<section class="card" aria-labelledby="packHeading">' +
+        '<h2 id="packHeading">Course content (Weeks 9-16)</h2>' +
+        (getCoursePack()
+          ? '<p>Theory for Weeks 9-16, a C++ practical for every week (1-16), Quiz 3, Quiz 4, Assignment 3 and Assignment 4. It was added automatically once. If you deleted something by mistake, add it back here. Nothing else is changed.</p>' +
+            '<button type="button" class="btn btn-primary" data-action="apply-pack">Add missing course content</button>'
+          : '<p class="muted">course-pack.js is not next to index.html, so the ready-made content is not available.</p>') +
       '</section>' +
 
       '<section class="card" aria-labelledby="resetHeading">' +
@@ -1434,7 +1473,7 @@ function handleWeekSubmit(event) {
   else refresh();
 }
 
-function openTopicDialog(weekId, topicId) {
+function openTopicDialog(weekId, topicId, section) {
   const week = findWeek(weekId);
   if (!week) { toast('That week no longer exists.', 'error'); return; }
   const found = topicId ? findTopic(weekId, topicId) : null;
@@ -1446,6 +1485,7 @@ function openTopicDialog(weekId, topicId) {
   form.elements.weekId.value = weekId;
   form.elements.topicId.value = found ? found.topic.id : '';
   form.elements.title.value = found ? found.topic.title : '';
+  form.elements.section.value = found ? sectionOf(found.topic) : (TOPIC_SECTIONS[section] ? section : 'theory');
   $('#topicOpenEditorField').hidden = Boolean(found);
   openDialog($('#topicDialog'));
   form.elements.title.focus();
@@ -1457,6 +1497,7 @@ function handleTopicSubmit(event) {
   const weekId = form.elements.weekId.value;
   const topicId = form.elements.topicId.value;
   const title = form.elements.title.value.trim();
+  const section = form.elements.section.value === 'practical' ? 'practical' : 'theory';
   const openEditor = form.elements.openEditor.checked;
 
   const errors = {};
@@ -1472,12 +1513,13 @@ function handleTopicSubmit(event) {
       const found = findTopic(weekId, topicId);
       if (!found) throw new Error('That topic no longer exists.');
       found.topic.title = title;
+      found.topic.section = section;
       found.topic.updatedAt = new Date().toISOString();
     } else {
       newId = createId('topic');
-      week.topics.push({ id: newId, title, status: 'pending', content: '', updatedAt: new Date().toISOString() });
+      week.topics.push({ id: newId, title, status: 'pending', section, content: '', updatedAt: new Date().toISOString() });
     }
-  }, topicId ? 'Topic renamed.' : 'Topic added.');
+  }, topicId ? 'Topic saved.' : TOPIC_SECTIONS[section] + ' topic added.');
   if (!ok) return;
   closeDialog($('#topicDialog'));
   if (newId && openEditor) navigate(routes.edit(weekId, newId));
@@ -1585,7 +1627,7 @@ const actions = {
     }
   },
 
-  'add-topic': d => openTopicDialog(d.weekId),
+  'add-topic': d => openTopicDialog(d.weekId, null, d.section),
   'rename-topic': d => openTopicDialog(d.weekId, d.topicId),
 
   'toggle-topic': d => {
@@ -1600,8 +1642,12 @@ const actions = {
   'move-topic': d => {
     const found = findTopic(d.weekId, d.topicId);
     if (!found) return;
-    const to = found.index + Number(d.direction);
-    if (to < 0 || to >= found.week.topics.length) return;
+    // Move within the same section (Theory or Practical): swap with the nearest topic of that section.
+    const same = sectionTopics(found.week, sectionOf(found.topic));
+    const pos = same.findIndex(item => item.topic.id === found.topic.id);
+    const neighbour = same[pos + Number(d.direction)];
+    if (!neighbour) return;
+    const to = neighbour.index;
     const ok = updateData(() => {
       const topics = found.week.topics;
       [topics[found.index], topics[to]] = [topics[to], topics[found.index]];
@@ -1667,6 +1713,7 @@ const actions = {
   'export': () => exportBackup(),
   'import': () => $('#importFile').click(),
   'load-sample': () => resetCourse('sample'),
+  'apply-pack': () => applyCoursePackManually(),
   'start-empty': () => resetCourse('empty')
 };
 
@@ -2509,6 +2556,7 @@ async function resetCourse(kind) {
   if (!ok) return;
   const title = state.data.course.title || 'Operating Systems';
   const fresh = sample ? createSampleData() : createEmptyData(title);
+  if (sample && getCoursePack()) mergeCoursePack(fresh, getCoursePack());
   if (replaceAllData(fresh, sample ? 'Sample data restored.' : 'Empty course created. Click "+ Add Week" to begin.')) {
     state.editorDirty = false;
     navigate(routes.dashboard());
@@ -2516,7 +2564,145 @@ async function resetCourse(kind) {
 }
 
 /* =========================================================
-   12. EVENT WIRING AND START-UP
+   12. COURSE CONTENT PACK
+   course-pack.js (loaded before this file) holds ready-made content:
+   theory for Weeks 9-16, C++ practicals for Weeks 1-16, and
+   Quiz 3, Quiz 4, Assignment 3 and Assignment 4.
+   It is ADDED to your course once - nothing you made is deleted or
+   overwritten. A week, topic or assignment is skipped when one with
+   the same week number / title already exists. After that it is
+   normal data: edit, rename, move or delete anything you like.
+   ========================================================= */
+
+const PACK_FLAG_PREFIX = STORAGE_KEY + '.packApplied.';
+
+function getCoursePack() {
+  const pack = window.OS_COURSE_PACK;
+  return isPlainObject(pack) && typeof pack.id === 'string' && Array.isArray(pack.weeks) ? pack : null;
+}
+
+function packAlreadyApplied(pack) {
+  try { return window.localStorage.getItem(PACK_FLAG_PREFIX + pack.id) !== null; } catch (err) { return false; }
+}
+
+function rememberPackApplied(pack) {
+  try { window.localStorage.setItem(PACK_FLAG_PREFIX + pack.id, new Date().toISOString()); } catch (err) { /* not critical */ }
+}
+
+/** Start date for a new week, counted in 7-day steps from the nearest week that has a date. */
+function estimateWeekDate(data, number) {
+  const dated = data.weeks.filter(w => isValidDate(w.date));
+  if (!dated.length) return '';
+  const nearest = dated.reduce((best, w) => (Math.abs(w.number - number) < Math.abs(best.number - number) ? w : best));
+  return addDays(nearest.date, (number - nearest.number) * 7);
+}
+
+/**
+ * Adds everything from the pack that is missing in "data" (changes "data" in place).
+ * Returns counts of what was added.
+ */
+function mergeCoursePack(data, pack) {
+  const now = new Date().toISOString();
+  const used = collectAllIds(data);
+  const newId = prefix => {
+    let id;
+    do { id = createId(prefix); } while (used.has(id));
+    used.add(id);
+    return id;
+  };
+  const key = text => String(text || '').trim().toLowerCase();
+  const added = { weeks: 0, topics: 0, assignments: 0 };
+
+  pack.weeks.forEach(pw => {
+    if (!isPlainObject(pw) || !Number.isInteger(pw.number) || pw.number < 1 || pw.number > LIMITS.maxWeekNumber) return;
+    let week = data.weeks.find(w => w.number === pw.number);
+    if (!week) {
+      week = {
+        id: newId('week'),
+        number: pw.number,
+        title: truncate(pw.title || 'Week ' + pw.number, LIMITS.title),
+        date: estimateWeekDate(data, pw.number),
+        description: truncate(pw.description || '', LIMITS.description),
+        topics: []
+      };
+      data.weeks.push(week);
+      sortWeeks(data);
+      added.weeks++;
+    }
+    const existing = new Set(week.topics.map(t => key(t.title)));
+    SECTION_ORDER.forEach(section => {
+      (Array.isArray(pw[section]) ? pw[section] : []).forEach(pt => {
+        if (!isPlainObject(pt) || !pt.title || existing.has(key(pt.title))) return;
+        week.topics.push({
+          id: newId('topic'),
+          title: truncate(pt.title, LIMITS.title),
+          status: 'pending',
+          section,
+          content: Sanitizer.sanitize(typeof pt.content === 'string' ? pt.content : ''),
+          updatedAt: now
+        });
+        existing.add(key(pt.title));
+        added.topics++;
+      });
+    });
+  });
+
+  const titles = new Set(data.assignments.map(a => key(a.title)));
+  (Array.isArray(pack.assignments) ? pack.assignments : []).forEach(pa => {
+    if (!isPlainObject(pa) || !pa.title || titles.has(key(pa.title))) return;
+    const week = data.weeks.find(w => w.number === pa.week);
+    const due = week && isValidDate(week.date) && Number.isInteger(pa.due) ? addDays(week.date, pa.due) : '';
+    data.assignments.push({
+      id: newId('asg'),
+      title: truncate(pa.title, LIMITS.title),
+      description: truncate(pa.description || '', LIMITS.description),
+      dueDate: due,
+      status: 'not-started',
+      weekId: week ? week.id : ''
+    });
+    titles.add(key(pa.title));
+    added.assignments++;
+  });
+  return added;
+}
+
+function describeAdded(added) {
+  return plural(added.weeks, 'week') + ', ' + plural(added.topics, 'topic') + ' and ' + added.assignments + ' quizzes/assignments';
+}
+
+/** Runs once per browser (and once per pack version) when the app starts. */
+function applyCoursePackOnStart() {
+  const pack = getCoursePack();
+  if (!pack || state.saveBlocked || packAlreadyApplied(pack)) return;
+  let added = null;
+  const ok = updateData(data => { added = mergeCoursePack(data, pack); });
+  if (!ok) return;
+  if (!state.memoryOnly) rememberPackApplied(pack);
+  const total = added.weeks + added.topics + added.assignments;
+  if (total) toast('Course content added: ' + describeAdded(added) + '. Weeks 9-16 now have Theory and Practical sections. Everything is editable.', 'info');
+}
+
+/** "Add missing course content" button on the Backup & Data page. */
+async function applyCoursePackManually() {
+  const pack = getCoursePack();
+  if (!pack) { toast('course-pack.js was not found next to index.html, so there is nothing to add.', 'error'); return; }
+  const ok = await confirmAction({
+    title: 'Add missing course content?',
+    message: 'This adds any Weeks 9-16 theory topics, Weeks 1-16 practicals, quizzes and assignments that are not in your course yet.\n\nNothing you made is deleted or changed. Items with the same title are skipped.',
+    confirmText: 'Add missing content',
+    danger: false
+  });
+  if (!ok) return;
+  let added = null;
+  if (!updateData(data => { added = mergeCoursePack(data, pack); })) return;
+  if (!state.memoryOnly) rememberPackApplied(pack);
+  const total = added.weeks + added.topics + added.assignments;
+  toast(total ? 'Added ' + describeAdded(added) + '.' : 'Nothing to add - your course already has all of this content.', total ? 'success' : 'info');
+  refresh();
+}
+
+/* =========================================================
+   13. EVENT WIRING AND START-UP
    ========================================================= */
 
 function wireEvents() {
@@ -2671,6 +2857,9 @@ function init() {
       showBanner('Your saved data could not be read, and there was no space to keep a copy. Saving is turned OFF so the old data is not overwritten. Import a backup or choose "Start with an empty course" in "Backup & Data" to continue.', 'error');
     }
   }
+
+  // Add the ready-made Weeks 9-16 content once (only to data that loaded correctly).
+  if (loaded.status === 'loaded' || loaded.status === 'first-run') applyCoursePackOnStart();
 
   wireEvents();
   if (!location.hash) history.replaceState(null, '', routes.dashboard());
