@@ -1,18 +1,72 @@
 # Operating Systems Course Manager
 
-A small offline web app for organising an Operating Systems course: weekly modules,
-topics with rich lesson notes, and assignments. Built with plain HTML, CSS and
+A small offline web app for organising an Operating Systems course (CSC-301): weekly
+modules, each split into **Theory** (lecture notes) and **Practical** (lab / C++ code)
+topics, and assignments and quizzes. Built with plain HTML, CSS and
 JavaScript. No account, server, API key or internet connection is needed.
 
 ## Folder structure
 
 ```
-os-course-manager/
-├── index.html   Page layout and all pop-up dialogs
-├── style.css    Green-and-white design, mobile layout
-├── script.js    All app logic: data, saving, pages, editor, backups
-└── README.md    This file
+OS/
+├── os-course-manager/
+│   ├── index.html       Page layout and all pop-up dialogs
+│   ├── style.css        Green-and-white design, mobile layout
+│   ├── script.js        All app logic: data, saving, pages, editor, backups
+│   └── course-pack.js   Ready-made content (see "Course content" below)
+├── practicals/          The 37 C++ lab programs as .cpp files (same code as in the app)
+└── README.md            This file
 ```
+
+## Course content (Weeks 9-16 and all practicals)
+
+`course-pack.js` follows the CSC-301 course outline after the midterm:
+
+| Week | Theory | Practical (C++) |
+| --- | --- | --- |
+| 1-8 | (your own topics) | Hello world, system calls, fork, wait/exec, threads, pthreads, parallel sum, FCFS, SJF, Priority, Round Robin, SRTF |
+| 9 | Race conditions, critical-section problem, Peterson, hardware solutions | Race condition, Peterson, test_and_set / CAS |
+| 10 | Mutex, semaphores, monitors, classical problems | Mutex, semaphore, bounded buffer, readers-writers, dining philosophers |
+| 11 | Deadlock conditions, Holt resource-allocation graphs, prevention | Deadlock with 2 threads, prevention by lock ordering |
+| 12 | Avoidance, Banker's algorithm, resource trajectories, detection, recovery | Banker's safety, Banker's request, detection |
+| 13 | Virtual memory background, paging/TLB, demand paging, performance | Address translation + TLB, demand paging + EAT |
+| 14 | Page replacement: FIFO (+ Belady), Optimal, LRU | FIFO, Optimal, LRU |
+| 15 | Additional-reference-bits, second chance, enhanced second chance, LFU, MFU | One program per algorithm |
+| 16 | Frame allocation, thrashing, working set, final revision | Compare all 8 algorithms, working set |
+
+It also adds **Quiz 3, Quiz 4, Assignment 3 and Assignment 4** (Quiz 1-2 and Assignment 1-2 are yours).
+
+Every practical shows the **code first**, then how to compile it, a **step-by-step explanation**,
+the real output, viva questions and a lab task.
+
+How it is added:
+
+- The first time you open the app after updating, the content is **added once** to your saved
+  course. Nothing you made is deleted or changed. A week that already exists keeps its title
+  and topics; a topic or assignment with the same title is skipped.
+- New weeks get a start date 7 days after your last dated week. Change it with **Edit week**
+  (for example if there was a midterm week in between).
+- After that it is normal data: edit, rename, move, mark complete or delete anything.
+- Deleted something by mistake? **Backup & Data > Add missing course content** adds back
+  only what is missing.
+
+### Theory and Practical sections
+
+Every week page has two lists: **Theory** (lectures) and **Practical** (lab). Use
+**+ Add Theory Topic** or **+ Add Practical Topic**, and **Rename** to move a topic to the
+other section. Older topics without a section are shown under Theory.
+
+### Running the C++ practicals
+
+The same programs are in the `practicals` folder. Compile with g++ (C++17):
+
+```
+g++ -std=c++17 -Wall -pthread w09_peterson.cpp -o peterson
+./peterson
+```
+
+The process and pthread programs (Weeks 2-5) use Linux system calls: run them on Ubuntu, in
+the lab, or in WSL on Windows. The others also work with MinGW-w64 g++ on Windows.
 
 ## How to run it
 
@@ -63,7 +117,7 @@ shown as plain text.
    completed, the arrows to reorder, **Rename**, and **Delete**.
 3. **Content:** click **Edit content**, try each toolbar button, then **Save & view**.
 4. **Refresh test:** press **F5**. Everything should still be there.
-5. **Search:** type `scheduling` in the top search box and press Enter.
+5. **Search:** type `scheduling` (or `banker`) in the top search box and press Enter.
 6. **Assignments:** add one, change its status from the dropdown, search for it, delete it.
 7. **Backup:** Backup & Data > Export. Then Import the same file - you see a summary
    and must confirm before anything is replaced. Try importing a non-JSON file - you
